@@ -7,7 +7,7 @@
     "dev": "sst dev --stage dev",
     "deploy:dev": "sst deploy --stage dev",
     "deploy:prod": "sst deploy --stage prod",
-    "test": "node --import tsx --test test/*.test.ts",
+    "test": "node --import tsx --test --test-reporter=spec test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "smoke": "AWS_PROFILE=bier-personal tsx scripts/smoke-dynamo.ts"
   },

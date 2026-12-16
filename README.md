@@ -13,10 +13,31 @@ Documentación del servicio: [`adog_MS.md`](https://github.com/Magdala-Commitee-
 
 La API limita el tráfico a 50 peticiones por segundo con ráfagas de 100 y responde 429 al exceder (RNF-23).
 
+## Endpoints
+
+Las rutas son las de `adog_MS.md` §5.3 a §5.5 sin el prefijo `/requests` (el Router de CloudFront quita `/api/requests`). La identidad la entrega el autorizador de sesión de `Auth`; los errores siguen el contrato `{ codigo, mensaje, detalles? }`.
+
+### Adopción
+
+| Ruta | Quién | Respuesta |
+|---|---|---|
+| `POST /adoptions` `{ idPerro, confirmacion: true }` | Adoptante (MIEMBRO, RESCATISTA, ADMINISTRADOR; REFUGIO recibe 403) | 201 con la solicitud. 404 si el perro no existe, está eliminado o su publicador fue dado de baja; 409 si ya fue adoptado o ya hay una pendiente; 403 si es propio |
+| `GET /adoptions/mine` | Con sesión | Arreglo, más reciente primero: `{ idSolicitud, estado, fechaSolicitud, mensaje, perro: { idPerro, nombre, fotoPrincipal, estado?, eliminado } }` (`eliminado: true` = mostrar el nombre sin enlace, RN-34) |
+| `POST /adoptions/{id}/cancel` | El adoptante | 204; 409 «La solicitud ya no está pendiente y no puede cancelarse.» |
+| `GET /adoptions/received` | Publicador | Lo mismo más `solicitante: { idUsuario, nombre, fotoUrl, telefono, correo, eliminado }` |
+| `POST /adoptions/{id}/accept` | Publicador del perro | 204. Acepta, rechaza las demás pendientes del perro y guarda `AdopcionAceptada` en una transacción (F4) |
+| `POST /adoptions/{id}/reject` | Publicador del perro | 204; 409 «La solicitud ya no está pendiente.» |
+
+### Operaciones internas (función `Internal`)
+
+`rechazarPendientesDelPerro` (idempotente, sin aviso) y `existeSolicitudRefugioPendiente` (lectura fuertemente consistente del candado). Su nombre de función y su ARN están en SSM `/adogtame/<stage>/requests/internal-fn` y `internal-fn-arn`. La baja de una cuenta no es una operación interna: llega por el evento `CuentaEliminada`.
+
 ## Uso
 
 ```bash
 npm install
+npm test             # node:test con un almacén en memoria (sin AWS)
+npm run typecheck
 npm run dev          # sst dev en el stage dev
 npm run deploy:dev
 npm run deploy:prod
