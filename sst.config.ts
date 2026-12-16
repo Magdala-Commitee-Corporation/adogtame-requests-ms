@@ -138,6 +138,8 @@ export default $config({
     // idle cost). Lambda retries asynchronously twice and then sends the event to a DLQ (no consumer).
     const { suscribirFuncionASns } = await import("@adogtame/shared/sst");
     const events = suscribirFuncionASns({
+      sst,
+      aws,
       nombre: "Events",
       funcion: {
         handler: "src/handlers/events.handler",
