@@ -1,9 +1,8 @@
 import { crearCorreoSes } from "@adogtame/shared/email";
 import { crearPublicadorSns } from "@adogtame/shared/events";
-import { crearClienteInterno } from "@adogtame/shared/internal";
+import { conErroresComoDependencia, crearClienteInterno } from "@adogtame/shared/internal";
 import { crearAlmacenamientoS3 } from "@adogtame/shared/storage";
 import type { Dependencias } from "../deps.js";
-import { conErroresComoDependencia } from "../lib/clientes.js";
 import { crearAlmacenDynamo } from "../lib/dynamo.js";
 
 /**

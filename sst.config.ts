@@ -134,33 +134,28 @@ export default $config({
       { auth: { lambda: session.id } },
     );
 
-    // Events (adog_ARCH.md §4.2): one queue per consumer, DLQ after 5 attempts.
-    // Consumers time out at 60 s; SQS hides a message for 6x that time.
-    const eventsDlq = new sst.aws.Queue("EventsDlq");
-    const events = new sst.aws.Queue("Events", {
-      visibilityTimeout: "6 minutes",
-      dlq: { queue: eventsDlq.arn, retry: 5 },
-    });
-    events.subscribe({
-      handler: "src/handlers/events.handler",
-      timeout: "60 seconds",
-      link: [table],
-      environment: { ...environment, EMAIL_LOG_LINKS: isProd ? "false" : "true", EMAIL_SENDER: param("email/sender") ?? "" },
-      permissions: [
-        ...(emailIdentityArn ? [{ actions: ["ses:SendEmail"], resources: [emailIdentityArn] }] : []),
-        ...invokePermissions,
+    // Events (adog_ARCH.md §4.2): the Lambda is subscribed directly to the SNS topics (no queue, no polling, zero
+    // idle cost). Lambda retries asynchronously twice and then sends the event to a DLQ (no consumer).
+    const { suscribirFuncionASns } = await import("@adogtame/shared/sst");
+    const events = suscribirFuncionASns({
+      nombre: "Events",
+      funcion: {
+        handler: "src/handlers/events.handler",
+        timeout: "60 seconds",
+        link: [table],
+        environment: { ...environment, EMAIL_LOG_LINKS: isProd ? "false" : "true", EMAIL_SENDER: param("email/sender") ?? "" },
+        permissions: [
+          ...(emailIdentityArn ? [{ actions: ["ses:SendEmail"], resources: [emailIdentityArn] }] : []),
+          ...invokePermissions,
+        ],
+      },
+      suscripciones: [
+        { nombre: "Dogs", topicArn: topicArn("dogs"), tipos: ["PerroAdoptado", "PerroEliminado"] },
+        { nombre: "Auth", topicArn: topicArn("auth"), tipos: ["CuentaEliminada"] },
+        { nombre: "Requests", topicArn: topicArn("requests"), tipos: ["CorreoSolicitado"] },
       ],
     });
-    sst.aws.SnsTopic.get("DogsEvents", topicArn("dogs")).subscribeQueue("DogsEventsToQueue", events, {
-      filter: { tipo: ["PerroAdoptado", "PerroEliminado"] },
-    });
-    sst.aws.SnsTopic.get("AuthEvents", topicArn("auth")).subscribeQueue("AuthEventsToQueue", events, {
-      filter: { tipo: ["CuentaEliminada"] },
-    });
-    sst.aws.SnsTopic.get("RequestsEvents", topicArn("requests")).subscribeQueue("RequestsEventsToQueue", events, {
-      filter: { tipo: ["CorreoSolicitado"] },
-    });
 
-    return { table: table.name, api: api.url, eventsQueue: events.url, eventsDlq: eventsDlq.url };
+    return { table: table.name, api: api.url, eventsFunction: events.funcion.name, eventsDlq: events.dlq.url };
   },
 });

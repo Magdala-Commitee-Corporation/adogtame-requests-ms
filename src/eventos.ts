@@ -3,7 +3,7 @@
  * orden: un evento más antiguo que el último aplicado a la misma cuenta se ignora.
  */
 import { type PlantillaCorreo, crearLogger, dependenciaNoDisponible, enmascararCorreo } from "@adogtame/shared";
-import { crearConsumidorSqs, type Idempotencia, type OrdenPorFecha } from "@adogtame/shared/events";
+import { crearConsumidorEventos, type Idempotencia, type OrdenPorFecha } from "@adogtame/shared/events";
 import { rechazarPendientesDeLaCuenta, rechazarPendientesDelPerro } from "./adopciones.js";
 import type { Dependencias } from "./deps.js";
 import { rechazarVerificacionDeLaCuenta } from "./verificaciones.js";
@@ -66,7 +66,7 @@ export const manejadoresDeEventos = (dep: Dependencias) => ({
 
 export const crearConsumidor = (dep: Dependencias) => {
   const acciones = manejadoresDeEventos(dep);
-  return crearConsumidorSqs({
+  return crearConsumidorEventos({
     servicio: "requests",
     idempotencia: idempotenciaDynamo(dep),
     orden: ordenDynamo(dep),
