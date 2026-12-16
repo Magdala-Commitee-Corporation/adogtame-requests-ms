@@ -1,3 +1,4 @@
+import { crearCorreoSes } from "@adogtame/shared/email";
 import { crearPublicadorSns } from "@adogtame/shared/events";
 import { crearClienteInterno } from "@adogtame/shared/internal";
 import { crearAlmacenamientoS3 } from "@adogtame/shared/storage";
@@ -17,6 +18,10 @@ export const dependenciasReales = (): Dependencias => {
     auth: crearClienteInterno("auth", { llamante: "requests" }),
     dogs: crearClienteInterno("dogs", { llamante: "requests" }),
     almacenamiento: bucket ? crearAlmacenamientoS3({ bucket, dominio: new URL(webBase).host }) : undefined,
+    // Dev (EMAIL_LOG_LINKS=true): el adaptador registra los enlaces y no falla si SES (sandbox) rechaza al destinatario.
+    correo: process.env.EMAIL_SENDER
+      ? crearCorreoSes({ remitente: process.env.EMAIL_SENDER, registrarEnlaces: process.env.EMAIL_LOG_LINKS === "true" })
+      : undefined,
     publicar: topic ? crearPublicadorSns(topic) : undefined,
     webBase,
     ahora: () => new Date(),

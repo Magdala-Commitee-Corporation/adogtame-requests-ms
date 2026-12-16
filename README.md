@@ -28,6 +28,28 @@ Las rutas son las de `adog_MS.md` §5.3 a §5.5 sin el prefijo `/requests` (el R
 | `POST /adoptions/{id}/accept` | Publicador del perro | 204. Acepta, rechaza las demás pendientes del perro y guarda `AdopcionAceptada` en una transacción (F4) |
 | `POST /adoptions/{id}/reject` | Publicador del perro | 204; 409 «La solicitud ya no está pendiente.» |
 
+### Verificación
+
+| Ruta | Quién | Qué hace |
+|---|---|---|
+| `POST /verifications/shelter` `{ nombreInstitucion, correo, telefono, ubicacion, fechaCreacion?, paginaWeb?, descripcion?, fotoClave? }` | Visitante | Valida el formulario (`solicitudes_verificacion.md` §2.3), que el correo no sea una cuenta (`Auth`) ni tenga otra pendiente, promueve la foto de `tmp/` y crea la solicitud pendiente. No crea cuenta. 201 `{ idSolicitud, mensaje }` |
+| `POST /verifications/shelter/photo` (multipart, campo `foto`) | Visitante | Sube la foto opcional a `tmp/` (máx. 2 MB, JPEG, PNG o WebP) y devuelve `{ clave }` para `fotoClave`. Extensión local, ver abajo |
+| `POST /verifications/rescuer` | Solo MIEMBRO | Crea la solicitud. 409 «Ya tienes una solicitud de verificación pendiente.» o «Podrás enviar una nueva solicitud en unos minutos.» (5 minutos desde el rechazo) |
+| `GET /verifications/mine` | Con sesión | `{ solicitud: null }` o `{ solicitud: { idSolicitud, tipo, estado, fechaSolicitud, fechaResolucion?, puedeSolicitarEn } }`: estado de su última solicitud de rescatista. Extensión local |
+| `GET /verifications` | ADMINISTRADOR | Pendientes, la más antigua primero: `{ idSolicitud, tipo, estado, fechaSolicitud, nombre, correo, telefono?, ubicacion?, descripcion?, paginaWeb?, fechaCreacion?, fotoUrl? }` (rescatista: nombre, correo y teléfono de `Auth`) |
+| `POST /verifications/{id}/approve` | ADMINISTRADOR | Rescatista (F3): una transacción con la aprobación, `RescatistaAprobado` y `CorreoSolicitado`. Refugio (F2): vuelve a validar los datos, llama a `Auth.crearCuentaRefugio` (clave de idempotencia: el id de la solicitud), marca aprobada, vincula `idUsuario` y anula correo y datos. 204; 409 «La solicitud ya fue resuelta.» |
+| `POST /verifications/{id}/reject` | ADMINISTRADOR | Rechaza sin motivo y avisa por correo (`CorreoSolicitado`); en refugio anula correo y datos y libera el correo para reenviar de inmediato. 204 |
+
+Los avisos de resultado los envía este servicio: el evento `CorreoSolicitado` llega a su cola y el consumidor usa el adaptador de SES. En `dev` (`EMAIL_LOG_LINKS=true`) deja constancia en el registro y no falla si SES (sandbox) rechaza al destinatario. El correo de aprobación de un refugio, con el enlace para definir la contraseña, lo envía `Auth`.
+
+### Eventos
+
+Publica `AdopcionAceptada`, `RescatistaAprobado` y `CorreoSolicitado` (outbox en la misma transacción, envío tras cada petición). Consume `PerroAdoptado` y `PerroEliminado` (rechaza las pendientes del perro creadas antes del evento), `CuentaEliminada` (rechaza las adopciones pendientes como solicitante y como publicador y su solicitud de rescatista; no se reabren al restaurar) y `CorreoSolicitado`. Idempotencia por `idEvento` y orden por cuenta con elementos `EVENT#` y `ORDER#`.
+
+### Extensiones locales (a mover a `@adogtame/shared` o a la especificación)
+
+`GET /verifications/mine`, `POST /verifications/shelter/photo`, los campos `perro.eliminado` y `solicitante.eliminado` de las listas, `nombrePerro` guardado en la solicitud de adopción y el campo `fotoClave` del formulario de refugio.
+
 ### Operaciones internas (función `Internal`)
 
 `rechazarPendientesDelPerro` (idempotente, sin aviso) y `existeSolicitudRefugioPendiente` (lectura fuertemente consistente del candado). Su nombre de función y su ARN están en SSM `/adogtame/<stage>/requests/internal-fn` y `internal-fn-arn`. La baja de una cuenta no es una operación interna: llega por el evento `CuentaEliminada`.

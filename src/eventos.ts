@@ -2,9 +2,11 @@
  * Consumidor de eventos de Requests (adog_MS.md §5.6, §7). Idempotente por `idEvento` y atento al
  * orden: un evento más antiguo que el último aplicado a la misma cuenta se ignora.
  */
+import { type PlantillaCorreo, crearLogger, dependenciaNoDisponible, enmascararCorreo } from "@adogtame/shared";
 import { crearConsumidorSqs, type Idempotencia, type OrdenPorFecha } from "@adogtame/shared/events";
 import { rechazarPendientesDeLaCuenta, rechazarPendientesDelPerro } from "./adopciones.js";
 import type { Dependencias } from "./deps.js";
+import { rechazarVerificacionDeLaCuenta } from "./verificaciones.js";
 import { eventoProcesado, ordenDeEntidad } from "./lib/claves.js";
 
 const DIAS_EVENTO_PROCESADO = 30;
@@ -44,6 +46,21 @@ export const manejadoresDeEventos = (dep: Dependencias) => ({
   },
   CuentaEliminada: async (e: { datos: { idUsuario: string } }) => {
     await rechazarPendientesDeLaCuenta(dep, e.datos.idUsuario);
+    // I0.2, decisión 3: su solicitud de rescatista pendiente pasa a rechazada, sin correo.
+    await rechazarVerificacionDeLaCuenta(dep, e.datos.idUsuario);
+  },
+  // Resultado de una verificación (los enlaces los envía Auth). SES falla → el registro vuelve a la cola.
+  CorreoSolicitado: async (e: { datos: { plantilla: PlantillaCorreo; para: string; datos: Record<string, string> } }) => {
+    if (!dep.correo) throw dependenciaNoDisponible();
+    if (process.env.EMAIL_LOG_LINKS === "true") {
+      // Solo dev: SES está en sandbox y estos correos no llevan enlace; se deja constancia en el registro.
+      crearLogger("requests").info("correo de resultado (solo dev)", {
+        plantilla: e.datos.plantilla,
+        destinatario: enmascararCorreo(e.datos.para),
+        tipo: e.datos.datos.tipo,
+      });
+    }
+    await dep.correo.enviar({ plantilla: e.datos.plantilla, para: e.datos.para, datos: e.datos.datos });
   },
 });
 
@@ -56,6 +73,7 @@ export const crearConsumidor = (dep: Dependencias) => {
     manejadores: {
       PerroAdoptado: (e) => acciones.PerroAdoptado(e),
       PerroEliminado: (e) => acciones.PerroEliminado(e),
+      CorreoSolicitado: (e) => acciones.CorreoSolicitado(e),
       CuentaEliminada: { entidad: (e) => `cuenta#${e.datos.idUsuario}`, aplicar: (e) => acciones.CuentaEliminada(e) },
     },
   });
