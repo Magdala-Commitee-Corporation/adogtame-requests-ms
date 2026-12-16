@@ -33,6 +33,34 @@ export default $config({
       },
     });
 
+    // Single table (adog_MS.md §5.2, README "Diseño de datos"): requests, locks, events done and the outbox.
+    // On-demand billing. `expiraEn` is the native TTL (processed-event markers, sent outbox items).
+    const table = new sst.aws.Dynamo("Requests", {
+      fields: {
+        pk: "string",
+        sk: "string",
+        pendiente: "string",
+        fecha: "string",
+        gsi1pk: "string",
+        gsi1sk: "string",
+        gsi2pk: "string",
+        gsi2sk: "string",
+        gsi3pk: "string",
+        gsi3sk: "string",
+        gsi4pk: "string",
+        gsi4sk: "string",
+      },
+      primaryIndex: { hashKey: "pk", rangeKey: "sk" },
+      globalIndexes: {
+        Pendientes: { hashKey: "pendiente", rangeKey: "fecha" },
+        PorSolicitante: { hashKey: "gsi1pk", rangeKey: "gsi1sk" },
+        PorPublicador: { hashKey: "gsi2pk", rangeKey: "gsi2sk" },
+        PendientesPorPerro: { hashKey: "gsi3pk", rangeKey: "gsi3sk" },
+        ColaVerificacion: { hashKey: "gsi4pk", rangeKey: "gsi4sk" },
+      },
+      ttl: "expiraEn",
+    });
+
     // Public functions: 30 s (I0.2, adog_ARCH.md §4.4).
     api.route("GET /health", { handler: "src/handlers/health.handler", timeout: "30 seconds", environment: { STAGE: $app.stage } });
 
@@ -59,6 +87,6 @@ export default $config({
       filter: { tipo: ["CorreoSolicitado"] },
     });
 
-    return { api: api.url, eventsQueue: events.url, eventsDlq: eventsDlq.url };
+    return { table: table.name, api: api.url, eventsQueue: events.url, eventsDlq: eventsDlq.url };
   },
 });

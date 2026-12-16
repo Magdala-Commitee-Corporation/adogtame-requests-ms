@@ -24,6 +24,69 @@ npm run deploy:prod
 
 Requiere el perfil de AWS `bier-personal`.
 
+## Diseño de datos (ADO-17, I0.4b)
+
+Una sola tabla DynamoDB, `requests` (en `sst.config.ts` es el recurso `Requests`), con facturación por demanda y TTL en `expiraEn`. Claves `pk` / `sk` con prefijo de tipo. Todo lo que debe cumplirse a la vez (una solicitud y su candado, una resolución y el evento) se escribe con `TransactWriteItems` y condiciones. El código no usa DynamoDB directamente: pasa por la interfaz `Almacen` (`src/lib/almacen.ts`), con la implementación real (`src/lib/dynamo.ts`) y una en memoria para las pruebas (`test/almacen-memoria.ts`).
+
+### Elementos
+
+| Elemento | `pk` / `sk` | Atributos | Vive |
+|---|---|---|---|
+| Solicitud de adopción | `ADOPT#<id>` / `ADOPT` | `idSolicitud`, `idPerro`, `nombrePerro` (copia para el historial, RN-34), `idPublicador` (copia, §2.7), `idSolicitante` (idUsuario), `estado` (`pendiente`, `aceptada`, `rechazada`, `cancelada`), `mensaje` (RN-30, no se actualiza), `fechaSolicitud`, `fechaResolucion` | siempre |
+| Candado de adopción | `PENDING#<idPerro>#<idSolicitante>` / `LOCK` | `idSolicitud` | solo mientras está pendiente |
+| Solicitud de verificación | `VERIF#<id>` / `VERIF` | `tipo` (`rescatista`, `refugio`), `estado` (`pendiente`, `aprobada`, `rechazada`), `idUsuario` (rescatista siempre; refugio solo al aprobar), `correoSolicitante` y `datosRegistro` (solo refugio pendiente; se quitan al resolver), `idAdminRevisor`, `fechaSolicitud`, `fechaResolucion` | siempre |
+| Candado de rescatista | `PENDING#RESCUER#<idUsuario>` / `LOCK` | `idSolicitud` | solo mientras está pendiente |
+| Candado de refugio | `PENDING#SHELTER#<correo en minúsculas>` / `LOCK` | `idSolicitud` | solo mientras está pendiente |
+| Evento del outbox | `OUTBOX#<idEvento>` / `EVENTO` | `tipo`, `fecha`, `datos`, `pendiente="1"` (se quita al enviar), `expiraEn` (7 días) | hasta que expira |
+| Evento procesado | `EVENT#<idEvento>` / `DONE` | `expiraEn` (30 días) | idempotencia del consumidor |
+| Orden por entidad | `ORDER#<clave>` / `DATE` | `fecha` | última fecha aplicada a la cuenta |
+
+### Índices secundarios globales
+
+Todos son eventualmente consistentes: **ninguna regla de unicidad depende de ellos** (esas usan los candados y lectura consistente).
+
+| Índice | Clave (hash / range) | Quién aparece | Para qué |
+|---|---|---|---|
+| `PorSolicitante` | `gsi1pk=USER#<idUsuario>` / `gsi1sk=ADOPT#<fecha>#<id>` o `VERIF#<fecha>#<id>` | adopciones enviadas y verificaciones de rescatista (todas, para siempre) | historial del adoptante (RF-17), última solicitud del rescatista (espera de 5 minutos), estado propio |
+| `PorPublicador` | `gsi2pk=PUB#<idPublicador>` / `gsi2sk=<fecha>#<id>` | adopciones recibidas (todas) | solicitudes recibidas (RF-22), baja de cuenta como publicador |
+| `PendientesPorPerro` | `gsi3pk=DOG#<idPerro>` / `gsi3sk=<fecha>#<id>` | **solo adopciones pendientes** (se quitan al resolver) | aceptar (rechazar las demás), `rechazarPendientesDelPerro`, eventos del perro |
+| `ColaVerificacion` | `gsi4pk=VSTATE#PENDIENTE` / `gsi4sk=<fecha>#<id>` | **solo verificaciones pendientes** | cola del administrador (RF-25) |
+| `Pendientes` | `pendiente="1"` / `fecha` | **solo eventos sin enviar** | el outbox de `@adogtame/shared` |
+
+Diferencias con la propuesta de `adog_MS.md` §5.2: el estado no va en la clave de `PorPublicador` (la lista recibida muestra todos los estados y la baja filtra las pendientes); en cambio `PendientesPorPerro` y `ColaVerificacion` son dispersos, con lo que "pendiente" se obtiene sin filtrar. El prefijo `ADOPT#`/`VERIF#` de `gsi1sk` separa las dos listas en `PorSolicitante`.
+
+### Accesos
+
+| Acceso | Operación DynamoDB | Consistencia |
+|---|---|---|
+| Solicitud por id (adopción o verificación) | `GetItem` `ADOPT#id` / `VERIF#id` | fuerte antes de resolver |
+| Una pendiente por perro y adoptante | `TransactWriteItems`: `Put` solicitud + `Put` candado, ambos con `attribute_not_exists(pk)` | transaccional |
+| Una pendiente de rescatista por usuario | ídem con `PENDING#RESCUER#usuario` | transaccional; la API lee antes el candado (fuerte) para dar el mensaje |
+| Un correo pendiente de refugio | ídem con `PENDING#SHELTER#correo` (minúsculas); también responde `existeSolicitudRefugioPendiente` con `GetItem` | fuerte |
+| Historial del adoptante | `Query` `PorSolicitante`, `gsi1pk=USER#id`, `begins_with(gsi1sk, "ADOPT#")`, descendente | eventual |
+| Última verificación de un rescatista (espera 5 min, `GET /verifications/mine`) | `Query` `PorSolicitante`, `begins_with(gsi1sk, "VERIF#")`, descendente | eventual |
+| Solicitudes recibidas | `Query` `PorPublicador`, `gsi2pk=PUB#id`, descendente | eventual |
+| Pendientes de un perro | `Query` `PendientesPorPerro`, `gsi3pk=DOG#id` | eventual |
+| Pendientes de una cuenta como publicador | `Query` `PorPublicador` con filtro `estado = pendiente` | eventual |
+| Cola del administrador | `Query` `ColaVerificacion`, `gsi4pk=VSTATE#PENDIENTE` | eventual |
+| Aceptar | una transacción: aceptar (condición `estado = pendiente`) + borrar su candado + rechazar las demás pendientes del perro (cada una con su condición y su candado borrado) + `Put` del evento `AdopcionAceptada` | transaccional |
+| Resolver una verificación | una transacción: actualizar con condición `estado = pendiente` + borrar candado(s) + eventos | transaccional |
+| Publicar eventos | `Query` `Pendientes` + `UpdateItem` que quita `pendiente` | eventual |
+
+Una transacción admite 100 operaciones: al aceptar caben unas 48 solicitudes más del mismo perro; si hubiera más, las restantes se rechazan después en lotes y `PerroAdoptado` (que `Dogs` publica al marcar el perro) vuelve a barrer lo que quede. Una solicitud que el índice aún no veía al aceptar se rechaza también con ese evento (flujo F4, intervalo).
+
+### Datos que no se guardan
+
+La edad, el nombre y el contacto de los usuarios, los datos de los perros (salvo `nombrePerro`) y la espera tras un rechazo (se calcula con `fechaResolucion`). Al resolver una solicitud de refugio se quitan `correoSolicitante` y `datosRegistro`; el correo del aviso viaja en el evento `CorreoSolicitado`, que expira del outbox a los 7 días.
+
+### Prueba de humo contra DynamoDB real
+
+```bash
+REQUESTS_TABLE=<tabla de dev> npm run smoke    # AWS_PROFILE=bier-personal
+```
+
+Comprueba transacciones con condiciones, candados, lectura consistente, índices dispersos y el outbox. Escribe y borra solo elementos con ids aleatorios.
+
 ## Eventos
 
 Una cola SQS (`Events`) suscrita a los temas de `adogtame-infra` con filtro por tipo de evento, y una cola de mensajes fallidos (`EventsDlq`) tras 5 intentos. El consumidor (`src/handlers/events.ts`) tiene un límite de 60 s. Detalle de los eventos en `adog_MS.md` §7.
