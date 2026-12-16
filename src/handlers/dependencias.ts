@@ -3,6 +3,7 @@ import { crearPublicadorSns } from "@adogtame/shared/events";
 import { crearClienteInterno } from "@adogtame/shared/internal";
 import { crearAlmacenamientoS3 } from "@adogtame/shared/storage";
 import type { Dependencias } from "../deps.js";
+import { conErroresComoDependencia } from "../lib/clientes.js";
 import { crearAlmacenDynamo } from "../lib/dynamo.js";
 
 /**
@@ -15,8 +16,8 @@ export const dependenciasReales = (): Dependencias => {
   const webBase = process.env.WEB_BASE_URL ?? "";
   return {
     almacen: crearAlmacenDynamo(process.env.REQUESTS_TABLE!),
-    auth: crearClienteInterno("auth", { llamante: "requests" }),
-    dogs: crearClienteInterno("dogs", { llamante: "requests" }),
+    auth: conErroresComoDependencia(crearClienteInterno("auth", { llamante: "requests" })),
+    dogs: conErroresComoDependencia(crearClienteInterno("dogs", { llamante: "requests" })),
     almacenamiento: bucket ? crearAlmacenamientoS3({ bucket, dominio: new URL(webBase).host }) : undefined,
     // Dev (EMAIL_LOG_LINKS=true): el adaptador registra los enlaces y no falla si SES (sandbox) rechaza al destinatario.
     correo: process.env.EMAIL_SENDER

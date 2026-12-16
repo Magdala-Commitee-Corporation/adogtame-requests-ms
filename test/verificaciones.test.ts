@@ -401,3 +401,14 @@ describe("eventos que tocan verificaciones", () => {
     assert.equal(e.correos.length, 1);
   });
 });
+
+describe("llamadas a otros servicios", () => {
+  it("un ERROR_INTERNO del otro servicio se informa como DEPENDENCIA_NO_DISPONIBLE", async () => {
+    const { ApiError } = await import("@adogtame/shared");
+    const { conErroresComoDependencia } = await import("../src/lib/clientes.js");
+    const interno = conErroresComoDependencia({ llamar: async () => { throw new ApiError(500, "ERROR_INTERNO", "x"); } });
+    await assert.rejects(interno.llamar(), (e: any) => e.codigo === "DEPENDENCIA_NO_DISPONIBLE" && e.status === 502);
+    const negocio = conErroresComoDependencia({ llamar: async () => { throw new ApiError(409, "CONFLICTO", "x"); } });
+    await assert.rejects(negocio.llamar(), (e: any) => e.codigo === "CONFLICTO");
+  });
+});
