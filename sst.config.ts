@@ -147,7 +147,7 @@ export default $config({
         link: [table],
         environment: { ...environment, EMAIL_LOG_LINKS: isProd ? "false" : "true", EMAIL_SENDER: param("email/sender") ?? "" },
         permissions: [
-          ...(emailIdentityArn ? [{ actions: ["ses:SendEmail"], resources: [emailIdentityArn] }] : []),
+          ...(emailIdentityArn ? [{ actions: ["ses:SendEmail"], resources: [emailIdentityArn, emailIdentityArn.replace(/identity\/.*$/, "identity/*")] }] : []),
           ...invokePermissions,
         ],
       },
