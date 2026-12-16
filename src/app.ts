@@ -10,7 +10,6 @@ import {
   noEncontrado,
   parsear,
   requiereSesion,
-  verificarOrigen,
 } from "@adogtame/shared";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -38,8 +37,8 @@ export const idDeRuta = (c: Context) => {
 };
 
 export const createApp = (dep: Dependencias) => {
+  // `crearApp` ya comprueba el Origin contra CSRF (orígenes de la web).
   const app = crearApp<Env>("requests");
-  app.use("*", verificarOrigen([dep.webBase]));
 
   // Tras responder se envían los eventos pendientes del outbox (no hay tarea programada).
   app.use(

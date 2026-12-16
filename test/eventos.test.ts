@@ -135,3 +135,25 @@ describe("CuentaEliminada", () => {
     assert.deepEqual(r.batchItemFailures, []);
   });
 });
+
+describe("SNS directo a Lambda", () => {
+  it("el mismo consumidor procesa Records[].Sns y lanza si falla un manejador", async () => {
+    const e = crearEntorno();
+    const pub = identidad("MIEMBRO");
+    const perro = e.mundo.agregarPerro({ idPublicador: pub.idUsuario });
+    const a = identidad("MIEMBRO");
+    e.mundo.agregarUsuario({ idUsuario: a.idUsuario });
+    const s = await solicitar(e, a, perro.idPerro);
+    e.avanzar(5000);
+    const sqs = registro("PerroEliminado", { idPerro: perro.idPerro, motivo: "x" }, { fecha: e.reloj.ahora.toISOString() });
+    const { Message, MessageAttributes } = JSON.parse(sqs.Records[0].body);
+    const sns = { Records: [{ Sns: { MessageId: uuid(), Message, MessageAttributes } }] } as never;
+    assert.equal(await crearConsumidor(e.dep)(sns), undefined);
+    assert.equal(estados(e)[s], "rechazada");
+
+    const sinCorreo = crearConsumidor({ ...e.dep, correo: undefined });
+    const falla = registro("CorreoSolicitado", { plantilla: "verificacionAprobada", para: "a@example.com", datos: { tipo: "rescatista" } });
+    const cuerpo = JSON.parse(falla.Records[0].body);
+    await assert.rejects(sinCorreo({ Records: [{ Sns: { MessageId: uuid(), Message: cuerpo.Message, MessageAttributes: cuerpo.MessageAttributes } }] } as never));
+  });
+});

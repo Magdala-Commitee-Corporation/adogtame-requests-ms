@@ -132,4 +132,4 @@ Comprueba transacciones con condiciones, candados, lectura consistente, índices
 
 ## Eventos
 
-Una cola SQS (`Events`) suscrita a los temas de `adogtame-infra` con filtro por tipo de evento, y una cola de mensajes fallidos (`EventsDlq`) tras 5 intentos. El consumidor (`src/handlers/events.ts`) tiene un límite de 60 s. Detalle de los eventos en `adog_MS.md` §7.
+La función `Events` está suscrita **directamente** a los temas SNS de `adogtame-infra`, con filtro por tipo de evento (`suscribirFuncionASns` de `@adogtame/shared/sst`): sin colas intermedias, sin sondeo y sin costo en reposo. Lambda reintenta la invocación 2 veces y, agotados los intentos, deja el evento en la cola de fallos `EventsDlq` (sin consumidor). El consumidor (`src/handlers/events.ts`) tiene un límite de 60 s. Detalle de los eventos en `adog_MS.md` §7.
