@@ -104,18 +104,46 @@ export const crearMundo = () => {
   };
 };
 
+/** Almacenamiento de fotos en memoria con la misma forma que el adaptador de S3. */
+export const crearFotosFalsas = () => {
+  const objetos = new Set<string>();
+  const almacenamiento: NonNullable<Dependencias["almacenamiento"]> = {
+    async subirTemporal() {
+      const clave = `tmp/${uuid()}.jpg`;
+      objetos.add(clave);
+      return { clave, mime: "image/jpeg" };
+    },
+    async promover(clave, prefijo) {
+      if (!objetos.has(clave)) throw new Error("no existe");
+      objetos.delete(clave);
+      const final = `${prefijo}/${uuid()}.jpg`;
+      objetos.add(final);
+      return final;
+    },
+    async eliminar(clave) {
+      objetos.delete(clave);
+    },
+    urlPublica: (clave) => `https://dev.adogtame.vieerr.xyz/fotos/${clave}`,
+  };
+  return { almacenamiento, objetos };
+};
+
 export const WEB = "https://dev.adogtame.vieerr.xyz";
 
 export const crearEntorno = (extra: Partial<Dependencias> = {}) => {
   const memoria = crearAlmacenMemoria();
   const mundo = crearMundo();
   const publicados: EventoSalida[] = [];
+  const correos: { plantilla: string; para: string; datos: Record<string, string> }[] = [];
+  const fotos = crearFotosFalsas();
   const reloj = { ahora: new Date("2026-12-15T12:00:00.000Z") };
   const dep: Dependencias = {
     almacen: memoria.almacen,
     auth: mundo.auth,
     dogs: mundo.dogs,
     publicar: async (e) => void publicados.push(e),
+    correo: { enviar: async (c) => void correos.push(c) },
+    almacenamiento: fotos.almacenamiento,
     webBase: WEB,
     ahora: () => new Date(reloj.ahora),
     stage: "test",
@@ -134,6 +162,6 @@ export const crearEntorno = (extra: Partial<Dependencias> = {}) => {
     const texto = await res.text();
     return { estado: res.status, cuerpo: texto ? JSON.parse(texto) : null };
   };
-  return { dep, app, mundo, items: memoria.items, publicados, avanzar, reloj, pedir };
+  return { dep, app, mundo, items: memoria.items, publicados, correos, fotos, avanzar, reloj, pedir };
 };
 export type Entorno = ReturnType<typeof crearEntorno>;

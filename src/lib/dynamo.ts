@@ -89,6 +89,7 @@ export const crearAlmacenDynamo = (tabla: string, cliente?: DynamoDBDocumentClie
             ExpressionAttributeNames: nombres,
             ExpressionAttributeValues: valores,
             ScanIndexForward: !descendente,
+            ...(limite !== undefined ? { Limit: limite } : {}),
             ExclusiveStartKey: siguiente,
           }),
         );
