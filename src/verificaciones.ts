@@ -343,7 +343,7 @@ export const rechazarVerificacionDeLaCuenta = async (dep: Dependencias, idUsuari
   const candado = await dep.almacen.obtener(kc.pk, kc.sk, { consistente: true });
   if (!candado) return false;
   const v = (await dep.almacen.obtener(`VERIF#${candado.idSolicitud}`, "VERIF", { consistente: true })) as VerificacionItem | undefined;
-  if (!v || v.estado !== "pendiente") return false;
+  if (v?.estado !== "pendiente") return false;
   try {
     await dep.almacen.transaccion(cerrar(v, "rechazada", undefined, dep.ahora()));
     return true;
