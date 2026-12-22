@@ -6,12 +6,30 @@
   "scripts": {
     "dev": "sst dev --stage dev",
     "deploy:dev": "sst deploy --stage dev",
-    "deploy:prod": "sst deploy --stage prod"
+    "deploy:prod": "sst deploy --stage prod",
+    "test": "node --import tsx --test --test-reporter=spec test/*.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=85 test/*.test.ts",
+    "test:integration": "node --env-file=.env.integration.testing --import tsx --test test/integracion/*.test.ts",
+    "lint": "biome lint",
+    "typecheck": "tsc --noEmit",
+    "smoke": "AWS_PROFILE=bier-personal tsx scripts/smoke-dynamo.ts"
   },
   "devDependencies": {
+    "@aws-sdk/client-ssm": "^3.1176.0",
+    "@biomejs/biome": "2.6.11",
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^26.6.6",
     "sst": "^4.17.2",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@adogtame/shared": "github:Magdala-Commitee-Corporation/adogtame-shared#v0.2.3",
+    "@aws-sdk/client-dynamodb": "^3.1191.0",
+    "@aws-sdk/client-lambda": "^3.1191.0",
+    "@aws-sdk/client-sns": "^3.1176.0",
+    "@aws-sdk/lib-dynamodb": "^3.1191.0",
+    "hono": "^4.13.21",
+    "zod": "^4.6.7"
   }
 }
